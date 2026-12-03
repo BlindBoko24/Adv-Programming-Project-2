@@ -225,7 +225,7 @@ namespace CoursePlanner.Validation
                     // MinimumGrade holds Enforcement: "required" or "recommended"
                     if (detail.MinimumGrade?.IndexOf("recommend", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
-                    var (needed, groups, unverifiable) = ParseSyntax(detail.RequiredCourseCode);
+                    var (needed, groups, unverifiable) = ParseSyntax(detail.RequirementSyntax);
                     if (unverifiable || groups.Count == 0) continue;
 
                     // previous = earlier term only; concurrent / previousOrConcurrent = same term allowed too
