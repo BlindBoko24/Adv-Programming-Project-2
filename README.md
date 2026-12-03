@@ -58,9 +58,9 @@ A C# console application that helps students:
 
 ## Data
 
-- Course data comes from the SQLite database `CourseInformation.sqlite`.
-- Major requirements come from the cleaned-up professor spreadsheets, exported to CSV and stored in the repository.
-- Courses are identified everywhere by their course code in the format `ME-2222`.
+- Course data and requisite/offering information are loaded from the SQLite database `Additional Files/CourseInformation.sqlite`.
+- Major requirements are loaded from the converter's Gilmore-format text files in `Additional Files` (for example, `BSEE_2026.txt`).
+- Courses are identified by their course code in the format `ME-2222`.
 
 ## Git rules
 

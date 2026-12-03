@@ -1,6 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <None Include="..\..\Additional Files\CourseInformation.sqlite" Link="CourseInformation.sqlite" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\Additional Files\*.txt" Link="MajorRequirements\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CoursePlanner.Domain\CoursePlanner.Domain.csproj" />
     <ProjectReference Include="..\CoursePlanner.Data\CoursePlanner.Data.csproj" />
     <ProjectReference Include="..\CoursePlanner.Validation\CoursePlanner.Validation.csproj" />

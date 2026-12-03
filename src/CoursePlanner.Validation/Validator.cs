@@ -170,14 +170,32 @@ namespace CoursePlanner.Validation
 
             foreach (var req in course.Requisites)
             {
+                foreach (var alternative in req.Alternatives)
+                {
+                    bool isConcurrentAlternative = (alternative.Timing ?? string.Empty).Contains("concurrent", StringComparison.OrdinalIgnoreCase);
+                    bool satisfied = alternative.CourseGroups.Any(group => group
+                        .Select(CourseCodeNormalizer.Normalize)
+                        .All(reqCode => completedCourses.Contains(reqCode) ||
+                                        (isConcurrentAlternative && concurrentCourses.Contains(reqCode))));
+                    if (!satisfied)
+                    {
+                        string options = string.Join(" or ", alternative.CourseGroups.Select(group => string.Join(" and ", group)));
+                        errors.Add($"Prerequisite unsatisfied for {courseCode} in {semester}: requires {options}");
+                    }
+                }
+
                 foreach (var detail in req.Details)
                 {
                     string reqCode = CourseCodeNormalizer.Normalize(detail.RequiredCourseCode);
                     if (string.IsNullOrEmpty(reqCode)) continue;
 
+                    bool isConcurrent = (detail.Timing ?? string.Empty).Contains("concurrent", StringComparison.OrdinalIgnoreCase) ||
+                                        ((detail.Timing ?? string.Empty).Length == 0 &&
+                                         (req.Type.IndexOf("Corequisite", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                          req.Type.IndexOf("Concurrent", StringComparison.OrdinalIgnoreCase) >= 0));
+
                     // Prerequisite: must be strictly completed in a PRIOR semester
-                    if (req.Type.IndexOf("Corequisite", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        req.Type.IndexOf("Concurrent", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (isConcurrent)
                     {
                         // Corequisite: Can be taken concurrently in the SAME semester OR completed prior
                         bool satisfied = completedCourses.Contains(reqCode) || concurrentCourses.Contains(reqCode);
@@ -218,18 +236,41 @@ namespace CoursePlanner.Validation
 
         private int GetCourseCredits(string courseCode)
         {
-            if (_normalizedCatalog.TryGetValue(courseCode, out var course))
-            {
-                return course.Credits > 0 ? course.Credits : 3; // Default 3 if unlisted
-            }
-            return 3;
+            return _normalizedCatalog.TryGetValue(courseCode, out var course) ? course.Credits : 3;
         }
 
         private bool IsOfferedInTerm(string courseCode, string semester)
         {
-            // Placeholder: When Person A adds termSessionCycle to Course, evaluate here.
-            // Currently defaults to true to allow flexible scheduling across FA/SP/SU.
-            return true;
+            if (semester.Equals("SU0", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!_normalizedCatalog.TryGetValue(courseCode, out var course)) return true;
+
+            string offerings = $"{course.TermsOffered} {course.TermSessionCycle}";
+            if (string.IsNullOrWhiteSpace(offerings)) return true;
+            if (offerings.Contains("USR", StringComparison.OrdinalIgnoreCase) ||
+                offerings.Contains("Upon Sufficient Request", StringComparison.OrdinalIgnoreCase)) return true;
+            if (offerings.Contains("EACH", StringComparison.OrdinalIgnoreCase)) return true;
+
+            string term = semester.ToUpperInvariant();
+            if (term.StartsWith("FA", StringComparison.Ordinal))
+            {
+                return offerings.Contains("Fall", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("FALL", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("FA", StringComparison.OrdinalIgnoreCase);
+            }
+            if (term.StartsWith("SP", StringComparison.Ordinal))
+            {
+                return offerings.Contains("Spring", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("SPR", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("SP", StringComparison.OrdinalIgnoreCase);
+            }
+            if (term.StartsWith("SU", StringComparison.Ordinal))
+            {
+                return offerings.Contains("Summer", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("SUM", StringComparison.OrdinalIgnoreCase) ||
+                       offerings.Contains("SU", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
         }
 
         private int GetSemesterSortKey(string semester)
