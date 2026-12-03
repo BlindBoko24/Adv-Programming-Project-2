@@ -34,7 +34,6 @@ namespace CoursePlanner.Data
             throw new FileNotFoundException("CourseInformation.sqlite was not found beside the application or in an Additional Files folder.");
         }
 
-        /// <p>Loads all courses and their requisites from SQLite into a searchable dictionary for the team.</p>
         public Dictionary<string, Course> LoadCoursesIntoDictionary()
         {
             string sql = @"
@@ -61,7 +60,6 @@ namespace CoursePlanner.Data
                     {
                         string courseKey = courseDto.Id;
 
-                        // Group unique courses
                         if (!courseDict.TryGetValue(courseKey, out var course))
                         {
                             course = new Course
@@ -79,7 +77,6 @@ namespace CoursePlanner.Data
                             courseDict.Add(courseKey, course);
                         }
 
-                        // Group unique requisites
                         if (reqDto != null && !string.IsNullOrEmpty(reqDto.RequisiteRequirementCode))
                         {
                             string requisiteType = detailDto?.Title ?? reqDto.CompletionOrder ?? "Prerequisite";
@@ -225,7 +222,6 @@ namespace CoursePlanner.Data
         }
     }
 
-    // --- Internal DTOs matching SQLite Column Types ---
     internal class CourseRawDto
     {
         public string Id { get; set; }

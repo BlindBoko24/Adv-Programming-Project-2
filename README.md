@@ -59,7 +59,9 @@ A C# console application that helps students:
 ## Data
 
 - Course data and requisite/offering information are loaded from the SQLite database `Additional Files/CourseInformation.sqlite`.
-- Major requirements are loaded from the converter's Gilmore-format text files in `Additional Files` (for example, `BSEE_2026.txt`).
+- Validate mode uses converter-generated Gilmore-format requirements files in `Additional Files` (for example, `BSEE_2026.txt`).
+- Generate mode prompts for an absolute path to a custom course catalog CSV. Any CSV with the same format can be used; required and approved elective courses come from the selected CSV, not the older requirements files. Required columns are `CourseCode`, `CourseName`, `Credits`, `TermsOffered`, `Required`, `Prereqs`, and `Coreqs`; prerequisite/corequisite syntax uses `&` for all clauses, `|` for alternatives, and `+` for courses taken together.
+- Generate mode asks for the elective-credit and total-credit thresholds because they are not columns in the CSV (defaults: 9 and 124).
 - Courses are identified by their course code in the format `ME-2222`.
 
 ## Git rules

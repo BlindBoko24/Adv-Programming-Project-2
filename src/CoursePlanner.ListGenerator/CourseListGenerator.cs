@@ -10,7 +10,8 @@ public sealed record CatalogCourse(
     string Terms,
     bool Required,
     List<List<List<string>>> Prereqs,
-    List<List<List<string>>> Coreqs);
+    List<List<List<string>>> Coreqs,
+    bool ApprovedElective = false);
 
 public sealed record ListResult(
     bool Success,
@@ -20,17 +21,20 @@ public sealed record ListResult(
 
 public sealed class MajorCatalog
 {
-    public string Name { get; init; } = "";
+    public string Name { get; set; } = "";
     public Dictionary<string, CatalogCourse> Courses { get; } = new(StringComparer.OrdinalIgnoreCase);
     public decimal ElectiveCredits { get; set; }
     public decimal MinimumTotalCredits { get; set; }
+    public List<List<string>> EquivalentGroups { get; } = new();
 }
 
 public static class CourseCodes
 {
     public static string Normalize(string cod)
     {
-        return string.IsNullOrWhiteSpace(cod) ? "" : cod.Trim().ToUpperInvariant().Replace(' ', '-');
+        return string.IsNullOrWhiteSpace(cod)
+            ? ""
+            : cod.Trim().Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
     }
 }
 
@@ -68,8 +72,16 @@ public static class CourseCsvLoader
             string cod = CourseCodes.Normalize(Get(row, "CourseCode"));
             if (cod.Length == 0) continue;
 
-            decimal.TryParse(Get(row, "Credits"), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal cre);
-            bool req = string.Equals(Get(row, "Required"), "TRUE", StringComparison.OrdinalIgnoreCase);
+            if (!decimal.TryParse(Get(row, "Credits"), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal cre) || cre < 0)
+            {
+                throw new InvalidDataException($"Course {cod} has an invalid credit value.");
+            }
+
+            string requiredValue = Get(row, "Required");
+            if (!bool.TryParse(requiredValue, out bool req))
+            {
+                throw new InvalidDataException($"Course {cod} must have TRUE or FALSE in the Required column.");
+            }
 
             cat.Courses[cod] = new CatalogCourse(
                 cod,
@@ -78,7 +90,8 @@ public static class CourseCsvLoader
                 Get(row, "TermsOffered"),
                 req,
                 ParseClauses(Get(row, "Prereqs")),
-                ParseClauses(Get(row, "Coreqs")));
+                ParseClauses(Get(row, "Coreqs")),
+                ApprovedElective: !req);
         }
 
         return cat;
@@ -184,65 +197,98 @@ public sealed class CourseListGenerator
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var sel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var wrn = new List<string>();
+        var unknownTaken = tak.Where(code => !_cat.Courses.ContainsKey(code)).ToList();
+        if (unknownTaken.Count > 0)
+        {
+            return Fail($"Completed courses are missing from the loaded catalog: {string.Join(", ", unknownTaken)}.");
+        }
 
-        foreach (string cod in tak.Where(itm => _cat.Courses.ContainsKey(itm)))
+        foreach (string cod in tak)
         {
             if (exc.Contains(cod)) return Fail($"Completed course {cod} was excluded and cannot be used.");
             sel.Add(cod);
         }
 
-        foreach (var crs in _cat.Courses.Values.Where(itm => itm.Required))
+        foreach (var crs in _cat.Courses.Values.Where(course => course.Required))
         {
             if (exc.Contains(crs.Code)) return Fail($"Required course {crs.Code} was excluded and cannot be used.");
             sel.Add(crs.Code);
         }
 
-        foreach (string cod in sel.Where(itm => !tak.Contains(itm)).ToList())
+        foreach (var group in _cat.EquivalentGroups)
         {
-            Close(cod, sel, tak, exc, wrn, true);
+            if (group.Any(sel.Contains) || group.Any(tak.Contains)) continue;
+
+            var options = new List<(string Code, HashSet<string> Courses, decimal Credits, int Count)>();
+            foreach (string code in group.Where(code => _cat.Courses.ContainsKey(code) && !exc.Contains(code)))
+            {
+                var candidate = new HashSet<string>(sel, StringComparer.OrdinalIgnoreCase) { code };
+                if (!Close(code, candidate, tak, exc, null, false)) continue;
+                options.Add((code, candidate, candidate.Except(sel).Sum(Credits), candidate.Count - sel.Count));
+            }
+
+            if (options.Count == 0) return Fail($"No available course remains for equivalent requirement: {string.Join(" or ", group)}.");
+
+            var selectedOption = options
+                .OrderBy(option => option.Count)
+                .ThenBy(option => option.Credits)
+                .ThenBy(option => Irregular(option.Code))
+                .ThenBy(option => option.Code, StringComparer.OrdinalIgnoreCase)
+                .First();
+            sel.UnionWith(selectedOption.Courses);
+        }
+
+        foreach (string cod in sel.Where(code => !tak.Contains(code)).ToList())
+        {
+            if (!Close(cod, sel, tak, exc, wrn, true))
+            {
+                return Fail($"Could not resolve the prerequisites for {cod}.");
+            }
         }
 
         decimal tot = sel.Sum(Credits);
-        decimal ele = sel.Where(itm => !_cat.Courses[itm].Required).Sum(Credits);
+        decimal ele = ElectiveCreditsIn(sel);
 
         while (ele < _cat.ElectiveCredits || tot < _cat.MinimumTotalCredits)
         {
-            decimal rem = Math.Max(_cat.ElectiveCredits - ele, _cat.MinimumTotalCredits - tot);
-            var can = new List<(string Cod, HashSet<string> Set, decimal Gai, int Cnt)>();
+            decimal neededElective = Math.Max(0, _cat.ElectiveCredits - ele);
+            decimal neededTotal = Math.Max(0, _cat.MinimumTotalCredits - tot);
+            var candidates = new List<(string Code, HashSet<string> Courses, decimal TotalGain, decimal ElectiveGain, int Count)>();
 
-            foreach (var crs in _cat.Courses.Values.Where(itm => !itm.Required && !sel.Contains(itm.Code) && !exc.Contains(itm.Code)))
+            foreach (var course in _cat.Courses.Values.Where(course => course.ApprovedElective && !sel.Contains(course.Code) && !exc.Contains(course.Code)))
             {
-                var tri = new HashSet<string>(sel, StringComparer.OrdinalIgnoreCase) { crs.Code };
-                if (!Close(crs.Code, tri, tak, exc, null, false)) continue;
+                var candidate = new HashSet<string>(sel, StringComparer.OrdinalIgnoreCase) { course.Code };
+                if (!Close(course.Code, candidate, tak, exc, null, false)) continue;
 
-                decimal gai = tri.Where(itm => !sel.Contains(itm)).Sum(Credits);
-                if (gai <= 0) continue;
-                can.Add((crs.Code, tri, gai, tri.Count - sel.Count));
+                decimal totalGain = candidate.Except(sel).Sum(Credits);
+                decimal electiveGain = ElectiveCreditsIn(candidate) - ele;
+                if (totalGain <= 0 || electiveGain < 0 || (electiveGain == 0 && neededTotal == 0)) continue;
+                candidates.Add((course.Code, candidate, totalGain, electiveGain, candidate.Count - sel.Count));
             }
 
-            if (can.Count == 0)
+            if (candidates.Count == 0)
             {
                 return Fail($"Not enough approved electives remain (elective credits {ele}/{_cat.ElectiveCredits}; total credits {tot}/{_cat.MinimumTotalCredits}).");
             }
 
-            var cov = can.Where(row => row.Gai >= rem)
-                .OrderBy(row => row.Gai)
-                .ThenBy(row => row.Cnt)
-                .ThenBy(row => Irregular(row.Cod))
-                .ThenBy(row => row.Cod, StringComparer.OrdinalIgnoreCase)
+            var suitable = candidates
+                .Where(candidate => candidate.TotalGain >= neededTotal && candidate.ElectiveGain >= neededElective)
+                .OrderBy(candidate => candidate.TotalGain)
+                .ThenBy(candidate => candidate.Count)
+                .ThenBy(candidate => Irregular(candidate.Code))
+                .ThenBy(candidate => candidate.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-
-            var pic = cov.Count > 0
-                ? cov[0]
-                : can.OrderByDescending(row => row.Gai)
-                    .ThenBy(row => row.Cnt)
-                    .ThenBy(row => Irregular(row.Cod))
-                    .ThenBy(row => row.Cod, StringComparer.OrdinalIgnoreCase)
+            var choice = suitable.Count > 0
+                ? suitable[0]
+                : candidates.OrderBy(candidate => candidate.Count)
+                    .ThenBy(candidate => candidate.TotalGain)
+                    .ThenBy(candidate => Irregular(candidate.Code))
+                    .ThenBy(candidate => candidate.Code, StringComparer.OrdinalIgnoreCase)
                     .First();
 
-            sel.UnionWith(pic.Set);
-            ele += pic.Gai;
-            tot += pic.Gai;
+            sel.UnionWith(choice.Courses);
+            tot += choice.TotalGain;
+            ele = ElectiveCreditsIn(sel);
         }
 
         var lis = sel.OrderBy(itm => itm, StringComparer.OrdinalIgnoreCase).ToList();
@@ -314,6 +360,10 @@ public sealed class CourseListGenerator
     }
 
     private decimal Credits(string cod) => _cat.Courses[cod].Credits;
+
+    private decimal ElectiveCreditsIn(IEnumerable<string> courses) => courses
+        .Where(code => _cat.Courses[code].ApprovedElective && !_cat.Courses[code].Required)
+        .Sum(Credits);
 
     private int Irregular(string cod)
     {

@@ -11,7 +11,6 @@ public class Program
     public static void Main(string[] args)
     {
         var catalog = CourseCatalogCache.Instance;
-        var majors = MajorRequirementsLoader.Load();
         var validator = new Validator(catalog);
 
         while (true)
@@ -26,10 +25,10 @@ public class Program
             switch (Console.ReadLine()?.Trim())
             {
                 case "1":
-                    ValidatePlan(majors, validator);
+                    ValidatePlan(validator);
                     break;
                 case "2":
-                    GeneratePlan(majors, catalog, validator);
+                    GeneratePlan(catalog, validator);
                     break;
                 case "0":
                     return;
@@ -40,8 +39,19 @@ public class Program
         }
     }
 
-    private static void ValidatePlan(IReadOnlyList<MajorRequirements> majors, Validator validator)
+    private static void ValidatePlan(Validator validator)
     {
+        IReadOnlyList<MajorRequirements> majors;
+        try
+        {
+            majors = MajorRequirementsLoader.Load();
+        }
+        catch (IOException exception)
+        {
+            Console.WriteLine($"Could not load major requirements: {exception.Message}");
+            return;
+        }
+
         var plan = ReadPlan();
         var major = majors.FirstOrDefault(item =>
             item.MajorCode.Equals(plan.MajorCode, StringComparison.OrdinalIgnoreCase) &&
@@ -85,37 +95,78 @@ public class Program
         return PlanParser.Parse(string.Join(Environment.NewLine, lines));
     }
 
-    private static void GeneratePlan(IReadOnlyList<MajorRequirements> majors, Dictionary<string, Course> catalog, Validator validator)
+    private static void GeneratePlan(Dictionary<string, Course> databaseCatalog, Validator validator)
     {
-        var major = SelectMajor(majors);
-        if (major == null) return;
+        string? csvPath = ReadCourseCsvPath();
+        if (csvPath == null) return;
 
-        Console.Write("Courses already completed (comma or space separated; leave blank if none): ");
-        var completed = (Console.ReadLine() ?? string.Empty)
-            .Split(new[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(CourseCodeNormalizer.Normalize)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        MajorCatalog csvCatalog;
+        Dictionary<string, Course> runtimeCatalog;
+        try
+        {
+            csvCatalog = CourseCsvLoader.Load(csvPath);
+            runtimeCatalog = MajorCatalogIntegration.BuildCourseCatalog(csvCatalog, databaseCatalog.Values);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"Could not load the course CSV: {exception.Message}");
+            return;
+        }
 
-        var excludedCourses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var listGenerator = new CourseListGenerator(catalog, validator);
-        var scheduleGenerator = new CourseScheduleGenerator(catalog);
+        var generationValidator = new Validator(runtimeCatalog);
+        string majorCode = ReadText("Major code", InferMajorCode(csvPath));
+        string catalogYear = ReadText("Catalog year", "2026");
+        string defaultMajorName = majorCode.Equals("BSEE", StringComparison.OrdinalIgnoreCase)
+            ? "Bachelor of Science in Electrical Engineering"
+            : csvCatalog.Name;
+        string majorName = ReadText("Major name", defaultMajorName);
+        csvCatalog.ElectiveCredits = ReadCreditRequirement("Elective credits required", 9);
+        csvCatalog.MinimumTotalCredits = ReadCreditRequirement("Minimum total credits required", 124);
+
+        var major = new MajorRequirements
+        {
+            CatalogYear = catalogYear,
+            MajorCode = majorCode,
+            MajorName = majorName,
+            RequiredCourses = csvCatalog.Courses.Values
+                .Where(course => course.Required)
+                .Select(course => CourseCodeNormalizer.Normalize(course.Code))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            RequiredElectiveCredits = decimal.ToInt32(csvCatalog.ElectiveCredits),
+            ApprovedElectives = csvCatalog.Courses.Values
+                .Where(course => course.ApprovedElective && !course.Required)
+                .Select(course => CourseCodeNormalizer.Normalize(course.Code))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            MinimumTotalCredits = decimal.ToInt32(csvCatalog.MinimumTotalCredits)
+        };
+
+        var completed = ReadCourseCodes("Courses already completed (comma or space separated; blank for none): ");
+        var excludedCourses = ReadCourseCodes("Courses to exclude (comma or space separated; blank for none): ")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listGenerator = new CourseListGenerator(csvCatalog, courseCodes =>
+        {
+            var validation = generationValidator.ValidateList(courseCodes, major);
+            return (validation.IsValid, validation.Reason);
+        });
+        var scheduleGenerator = new CourseScheduleGenerator(runtimeCatalog);
 
         for (int attempt = 1; attempt <= MaximumGenerationAttempts; attempt++)
         {
             Console.WriteLine($"Generating plan (attempt {attempt} of {MaximumGenerationAttempts})...");
-            IReadOnlyList<string> courseList;
-            try
+            var listResult = listGenerator.Generate(completed, excludedCourses);
+            if (!listResult.Success)
             {
-                courseList = listGenerator.Generate(major, completed, excludedCourses);
-            }
-            catch (InvalidOperationException exception)
-            {
-                Console.WriteLine($"Unable to build a course list: {exception.Message}");
+                Console.WriteLine($"Unable to build a course list: {listResult.Reason}");
                 return;
             }
 
-            var listValidation = validator.ValidateList(courseList, major);
+            foreach (string warning in listResult.Warnings)
+            {
+                Console.WriteLine($"Note: {warning}");
+            }
+
+            IReadOnlyList<string> courseList = listResult.Courses;
+            var listValidation = generationValidator.ValidateList(courseList, major);
             if (!listValidation.IsValid)
             {
                 Console.WriteLine($"Unable to build a course list: {listValidation.Reason}");
@@ -126,9 +177,8 @@ public class Program
             if (!string.IsNullOrEmpty(schedule.FailedCourse))
             {
                 string failedCourse = CourseCodeNormalizer.Normalize(schedule.FailedCourse);
-                bool isRequired = major.RequiredCourses
-                    .Select(CourseCodeNormalizer.Normalize)
-                    .Any(code => code.Equals(failedCourse, StringComparison.OrdinalIgnoreCase));
+                bool isRequired = csvCatalog.Courses.TryGetValue(CourseCodes.Normalize(failedCourse), out var failedCatalogCourse) &&
+                                  failedCatalogCourse.Required;
                 if (isRequired || completed.Contains(failedCourse))
                 {
                     Console.WriteLine($"Could not schedule required course {schedule.FailedCourse}. {schedule.FailureReason} Generation stopped without excluding a required or completed course.");
@@ -140,7 +190,7 @@ public class Program
                 continue;
             }
 
-            var validation = validator.ValidatePlan(schedule.Semesters, major);
+            var validation = generationValidator.ValidatePlan(schedule.Semesters, major);
             if (!validation.IsValid)
             {
                 Console.WriteLine($"Generated schedule did not pass validation: {validation.Reason}");
@@ -154,22 +204,64 @@ public class Program
         Console.WriteLine($"Could not generate a valid schedule after {MaximumGenerationAttempts} attempts. Excluded courses: {string.Join(", ", excludedCourses)}");
     }
 
-    private static MajorRequirements? SelectMajor(IReadOnlyList<MajorRequirements> majors)
+    private static string ReadText(string label, string defaultValue)
     {
-        Console.WriteLine("Available majors:");
-        for (int i = 0; i < majors.Count; i++)
+        Console.Write($"{label} (Enter for {defaultValue}): ");
+        string? value = Console.ReadLine()?.Trim();
+        return string.IsNullOrWhiteSpace(value) ? defaultValue : value;
+    }
+
+    private static int ReadCreditRequirement(string label, int defaultValue)
+    {
+        while (true)
         {
-            Console.WriteLine($"{i + 1}. {majors[i].MajorName} ({majors[i].MajorCode}, {majors[i].CatalogYear})");
+            Console.Write($"{label} (Enter for {defaultValue}): ");
+            string? value = Console.ReadLine()?.Trim();
+            if (string.IsNullOrWhiteSpace(value)) return defaultValue;
+            if (int.TryParse(value, out int credits) && credits >= 0) return credits;
+            Console.WriteLine("Enter a whole number of 0 or greater.");
+        }
+    }
+
+    private static string InferMajorCode(string csvPath)
+    {
+        var match = Regex.Match(Path.GetFileName(csvPath), @"(?:^|_)((?:BS|BA)[A-Z]{2,4})(?:_|\b)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.ToUpperInvariant() : "MAJOR";
+    }
+
+    private static List<string> ReadCourseCodes(string prompt)
+    {
+        Console.Write(prompt);
+        return (Console.ReadLine() ?? string.Empty)
+            .Split(new[] { ',', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(CourseCodeNormalizer.Normalize)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string? ReadCourseCsvPath()
+    {
+        Console.Write("Absolute path to the course CSV file: ");
+        string? path = Console.ReadLine()?.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Console.WriteLine("A CSV file path is required.");
+            return null;
         }
 
-        Console.Write("Choose a major: ");
-        if (int.TryParse(Console.ReadLine(), out int choice) && choice >= 1 && choice <= majors.Count)
+        if (!Path.IsPathRooted(path))
         {
-            return majors[choice - 1];
+            Console.WriteLine("Enter an absolute path to the CSV file.");
+            return null;
         }
 
-        Console.WriteLine("Invalid major selection.");
-        return null;
+        if (!File.Exists(path))
+        {
+            Console.WriteLine($"Course CSV file not found: {path}");
+            return null;
+        }
+
+        return path;
     }
 
     private static string FormatGilmorePlan(MajorRequirements major, Dictionary<string, List<string>> semesters)

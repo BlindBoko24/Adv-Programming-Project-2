@@ -21,7 +21,6 @@ namespace CoursePlanner.Validation
         {
             _catalog = catalog ?? CourseCatalogCache.Instance ?? new Dictionary<string, Course>();
 
-            // Build normalized index for O(1) lookup whether inputs use "ME-2222", "ME 2222", or "ME2222"
             _normalizedCatalog = new Dictionary<string, Course>(StringComparer.OrdinalIgnoreCase);
             foreach (var kvp in _catalog)
             {
@@ -34,9 +33,6 @@ namespace CoursePlanner.Validation
             }
         }
 
-        /// <summary>
-        /// Validates that a raw list of courses covers all required courses, electives, and credit limits.
-        /// </summary>
         public ValidationResult ValidateList(IEnumerable<string> courseList, MajorRequirements major)
         {
             if (courseList == null) return ValidationResult.Failure("Course list cannot be null.");
@@ -48,7 +44,6 @@ namespace CoursePlanner.Validation
                 StringComparer.OrdinalIgnoreCase
             );
 
-            // 1. Check all required core courses
             foreach (var required in major.RequiredCourses)
             {
                 string normReq = CourseCodeNormalizer.Normalize(required);
@@ -58,31 +53,32 @@ namespace CoursePlanner.Validation
                 }
             }
 
-            // 2. Count Credits and Validate Electives
             int totalCredits = 0;
             int electiveCredits = 0;
+            var requiredCodes = major.RequiredCourses
+                .Select(CourseCodeNormalizer.Normalize)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var approvedElectives = major.ApprovedElectives
+                .Select(CourseCodeNormalizer.Normalize)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var prerequisiteCourses = GetPrerequisiteClosure(requiredCodes.Concat(approvedElectives));
 
             foreach (var code in normalizedList)
             {
                 int credits = GetCourseCredits(code);
                 totalCredits += credits;
 
-                bool isRequired = major.RequiredCourses.Any(r => CourseCodeNormalizer.Normalize(r).Equals(code, StringComparison.OrdinalIgnoreCase));
-
-                if (!isRequired)
+                bool isRequired = IsRequiredOrEquivalent(code, requiredCodes, normalizedList, major.EquivalentGroups);
+                if (!isRequired && approvedElectives.Contains(code))
                 {
-                    if (major.ApprovedElectives.Contains(code))
-                    {
-                        electiveCredits += credits;
-                    }
-                    else
-                    {
-                        errors.Add($"Course {code} is not an approved elective or required course for {major.MajorCode}");
-                    }
+                    electiveCredits += credits;
+                }
+                else if (!isRequired && !prerequisiteCourses.Contains(code))
+                {
+                    errors.Add($"Course {code} is not an approved elective, required course, or prerequisite for {major.MajorCode}");
                 }
             }
 
-            // 3. Verify Elective & Total Credit Thresholds
             if (electiveCredits < major.RequiredElectiveCredits)
             {
                 errors.Add($"Insufficient elective credits: earned {electiveCredits}, required {major.RequiredElectiveCredits}");
@@ -96,9 +92,6 @@ namespace CoursePlanner.Validation
             return errors.Count == 0 ? ValidationResult.Success() : ValidationResult.Failure(errors);
         }
 
-        /// <summary>
-        /// Validates a sequenced schedule across terms (prerequisites, no duplicates, term cycles).
-        /// </summary>
         public ValidationResult ValidatePlan(Dictionary<string, List<string>> semesterPlan, MajorRequirements major)
         {
             if (semesterPlan == null) return ValidationResult.Failure("Semester plan cannot be null.");
@@ -109,18 +102,15 @@ namespace CoursePlanner.Validation
                                                 .Where(c => !string.IsNullOrEmpty(c))
                                                 .ToList();
 
-            // 1. First run ValidateList
             var listResult = ValidateList(allCourses, major);
             if (!listResult.IsValid)
             {
                 errors.AddRange(listResult.ErrorMessages);
             }
 
-            // 2. Check for Duplicate Courses across terms
             var seenCourses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var completedCourses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // Canonical order of semesters
             var orderedSemesters = semesterPlan.OrderBy(kvp => GetSemesterSortKey(kvp.Key)).ToList();
 
             foreach (var kvp in orderedSemesters)
@@ -132,25 +122,21 @@ namespace CoursePlanner.Validation
 
                 foreach (var courseCode in currentTermCourses)
                 {
-                    // Duplicate check
                     if (seenCourses.Contains(courseCode))
                     {
                         errors.Add($"Duplicate course detected: {courseCode} is scheduled more than once (found in {semester})");
                     }
                     seenCourses.Add(courseCode);
 
-                    // Term cycle check (e.g., FA vs SP)
                     if (!IsOfferedInTerm(courseCode, semester))
                     {
                         errors.Add($"Course {courseCode} is not offered in semester term {semester}");
                     }
 
-                    // Prerequisite check
                     var prereqErrors = CheckPrerequisites(courseCode, semester, completedCourses, currentTermCourses);
                     errors.AddRange(prereqErrors);
                 }
 
-                // Add current term courses to completed set for subsequent terms
                 foreach (var c in currentTermCourses)
                 {
                     completedCourses.Add(c);
@@ -194,10 +180,8 @@ namespace CoursePlanner.Validation
                                          (req.Type.IndexOf("Corequisite", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                           req.Type.IndexOf("Concurrent", StringComparison.OrdinalIgnoreCase) >= 0));
 
-                    // Prerequisite: must be strictly completed in a PRIOR semester
                     if (isConcurrent)
                     {
-                        // Corequisite: Can be taken concurrently in the SAME semester OR completed prior
                         bool satisfied = completedCourses.Contains(reqCode) || concurrentCourses.Contains(reqCode);
                         if (!satisfied)
                         {
@@ -206,7 +190,6 @@ namespace CoursePlanner.Validation
                     }
                     else
                     {
-                        // Standard Prerequisite: Must be completed in a PRIOR semester
                         if (!completedCourses.Contains(reqCode))
                         {
                             errors.Add($"Prerequisite unsatisfied for {courseCode} in {semester}: requires {detail.RequiredCourseCode} in an earlier semester");
@@ -222,7 +205,6 @@ namespace CoursePlanner.Validation
         {
             if (takenCourses.Contains(requiredCode)) return true;
 
-            // Check equivalent/swappable groups
             foreach (var group in equivalents)
             {
                 if (group.Contains(requiredCode))
@@ -232,6 +214,55 @@ namespace CoursePlanner.Validation
             }
 
             return false;
+        }
+
+        private bool IsRequiredOrEquivalent(
+            string courseCode,
+            HashSet<string> requiredCodes,
+            HashSet<string> takenCourses,
+            List<HashSet<string>> equivalentGroups)
+        {
+            if (requiredCodes.Contains(courseCode)) return true;
+            return equivalentGroups.Any(group =>
+                group.Select(CourseCodeNormalizer.Normalize).Contains(courseCode, StringComparer.OrdinalIgnoreCase) &&
+                group.Select(CourseCodeNormalizer.Normalize).Any(requiredCodes.Contains) &&
+                group.Select(CourseCodeNormalizer.Normalize).Any(takenCourses.Contains));
+        }
+
+        private HashSet<string> GetPrerequisiteClosure(IEnumerable<string> rootCourses)
+        {
+            var prerequisites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Queue<string>(rootCourses);
+
+            while (pending.Count > 0)
+            {
+                string code = pending.Dequeue();
+                if (!visited.Add(code) || !_normalizedCatalog.TryGetValue(code, out var course)) continue;
+
+                foreach (var requisite in course.Requisites)
+                {
+                    foreach (string requiredCode in requisite.Details
+                                 .Select(detail => CourseCodeNormalizer.Normalize(detail.RequiredCourseCode))
+                                 .Where(requiredCode => !string.IsNullOrEmpty(requiredCode)))
+                    {
+                        prerequisites.Add(requiredCode);
+                        pending.Enqueue(requiredCode);
+                    }
+
+                    foreach (string requiredCode in requisite.Alternatives
+                                 .SelectMany(alternative => alternative.CourseGroups)
+                                 .SelectMany(group => group)
+                                 .Select(CourseCodeNormalizer.Normalize)
+                                 .Where(requiredCode => !string.IsNullOrEmpty(requiredCode)))
+                    {
+                        prerequisites.Add(requiredCode);
+                        pending.Enqueue(requiredCode);
+                    }
+                }
+            }
+
+            return prerequisites;
         }
 
         private int GetCourseCredits(string courseCode)
