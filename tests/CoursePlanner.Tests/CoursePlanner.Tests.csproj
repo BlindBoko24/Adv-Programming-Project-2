@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\CoursePlanner.Data\CoursePlanner.Data.csproj" />
     <ProjectReference Include="..\..\src\CoursePlanner.Domain\CoursePlanner.Domain.csproj" />
     <ProjectReference Include="..\..\src\CoursePlanner.Validation\CoursePlanner.Validation.csproj" />
     <ProjectReference Include="..\..\src\CoursePlanner.ListGenerator\CoursePlanner.ListGenerator.csproj" />

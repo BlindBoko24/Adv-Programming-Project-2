@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\CoursePlanner.Data\CoursePlanner.Data.csproj" />
     <ProjectReference Include="..\CoursePlanner.Domain\CoursePlanner.Domain.csproj" />
   </ItemGroup>
 
