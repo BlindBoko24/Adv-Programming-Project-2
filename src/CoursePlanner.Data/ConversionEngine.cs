@@ -23,7 +23,7 @@ namespace CoursePlanner.Data
                 LEFT JOIN CourseRequisiteDetails crd ON cr.RequirementCode = crd.RequirementCode;";
 
             var courseDict = new Dictionary<string, Course>();
-
+            Console.WriteLine(Directory.GetCurrentDirectory());
             using (var connection = new SqliteConnection(ConnectionString))
             {
                 connection.Open();
@@ -66,14 +66,15 @@ namespace CoursePlanner.Data
                             // Attach Requisite Details
                             if (detailDto != null && detailDto.RequirementCode == reqDto.RequirementCode)
                             {
-                                bool detailExists = requisite.Details.Any(d => d.RequiredCourseCode == detailDto.Title && d.MinimumGrade == detailDto.Enforcement);
+                                bool detailExists = requisite.Details.Any(d => d.RequiredCourseCode == detailDto.RequirementSyntax && d.MinimumGrade == detailDto.Enforcement && d.Timing == detailDto.Timing);
                                 if (!detailExists)
                                 {
                                     requisite.Details.Add(new RequisiteDetail
                                     {
                                         RequirementCode = detailDto.RequirementCode,
-                                        RequiredCourseCode = detailDto.Title,
-                                        MinimumGrade = detailDto.Enforcement
+                                        RequiredCourseCode = detailDto.RequirementSyntax,
+                                        MinimumGrade = detailDto.Enforcement,
+                                        Timing = detailDto.Timing
                                     });
                                 }
                             }

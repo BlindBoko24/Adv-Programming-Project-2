@@ -23,5 +23,6 @@
         public string RequirementCode { get; set; }
         public string RequiredCourseCode { get; set; }
         public string MinimumGrade { get; set; }
+        public string Timing { get; set; }
     }
 }
