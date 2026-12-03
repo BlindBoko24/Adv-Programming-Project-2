@@ -3,6 +3,7 @@ using CoursePlanner.Validation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace CoursePlanner.Validation
 {
@@ -160,45 +161,100 @@ namespace CoursePlanner.Validation
             return errors.Count == 0 ? ValidationResult.Success() : ValidationResult.Failure(errors);
         }
 
-        private List<string> CheckPrerequisites(string courseCode, string semester, HashSet<string> completedCourses, List<string> concurrentCourses)
+        // Requires the hyphen: real syntax is "EE-2221"; rule names like "REAR3153" must NOT match.
+        private static readonly Regex CodeRx = new Regex(@"\b[A-Za-z]{2,4}-\d{4}[A-Za-z]?\b", RegexOptions.Compiled);
+        private static readonly Regex GroupHeaderRx = new Regex(@"^\s*Take\s+(\d+|all)\s+groups?\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        // PRINT "..." messages, "(2670)" Ids, and grade clauses are noise
+        private static readonly Regex NoiseRx = new Regex(
+            @"PRINT\s+""[^""]*""|\(\d+\)|Minimum\s+grade\s+[A-Za-z,]+",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private sealed record SyntaxGroup(List<string> Codes, bool AnyOf, int CreditsNeeded = 0);
+
+        private static (int Needed, List<SyntaxGroup> Groups, bool Unverifiable) ParseSyntax(string syntax)
+        {
+            int needed = 1;
+            bool all = false, unverifiable = false;
+            var groups = new List<SyntaxGroup>();
+
+            foreach (var raw in (syntax ?? "").Split('#'))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+
+                var header = GroupHeaderRx.Match(raw);
+                if (header.Success)
+                {
+                    all = header.Groups[1].Value.Equals("all", StringComparison.OrdinalIgnoreCase);
+                    if (!all) needed = int.Parse(header.Groups[1].Value);
+                    continue;
+                }
+
+                string chunk = NoiseRx.Replace(raw, " ");
+                var codes = CodeRx.Matches(chunk)
+                                  .Select(m => CourseCodeNormalizer.Normalize(m.Value))
+                                  .Distinct().ToList();
+
+                // No course code = test score, "Take 0 courses", "From rule ...", "Take 9 credits; From Subject ..."
+                // The validator can't check these, so the whole requirement is skipped.
+                if (codes.Count == 0) { unverifiable = true; continue; }
+
+                // "A B or C" = any one of them; no "or" = all of them
+                var cr = Regex.Match(chunk, @"Take\s+(\d+)\s+credits?\s*;\s*From\s+courses\b", RegexOptions.IgnoreCase);
+                int creditsNeeded = cr.Success ? int.Parse(cr.Groups[1].Value) : 0;
+
+                groups.Add(new SyntaxGroup(codes,
+                    cr.Success || Regex.IsMatch(chunk, @"\bor\b", RegexOptions.IgnoreCase),
+                    creditsNeeded));
+            }
+
+            if (all) needed = groups.Count;
+            return (Math.Min(needed, groups.Count), groups, unverifiable);
+        }
+
+        private List<string> CheckPrerequisites(string courseCode, string semester,
+            HashSet<string> completed, List<string> concurrent)
         {
             var errors = new List<string>();
             if (!_normalizedCatalog.TryGetValue(courseCode, out var course) || course.Requisites == null)
-            {
                 return errors;
-            }
 
             foreach (var req in course.Requisites)
-            {
                 foreach (var detail in req.Details)
                 {
-                    string reqCode = CourseCodeNormalizer.Normalize(detail.RequiredCourseCode);
-                    if (string.IsNullOrEmpty(reqCode)) continue;
+                    // MinimumGrade holds Enforcement: "required" or "recommended"
+                    if (detail.MinimumGrade?.IndexOf("recommend", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
-                    // Prerequisite: must be strictly completed in a PRIOR semester
-                    if (req.Type.IndexOf("Corequisite", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        req.Type.IndexOf("Concurrent", StringComparison.OrdinalIgnoreCase) >= 0)
+                    var (needed, groups, unverifiable) = ParseSyntax(detail.RequiredCourseCode);
+                    if (unverifiable || groups.Count == 0) continue;
+
+                    // previous = earlier term only; concurrent / previousOrConcurrent = same term allowed too
+                    bool allowSameTerm = !string.Equals(detail.Timing ?? "previous", "previous",
+                                                        StringComparison.OrdinalIgnoreCase);
+
+                    bool CodeMet(string code) =>
+                        code == courseCode ||
+                        completed.Contains(code) ||
+                        (allowSameTerm && concurrent.Contains(code));
+
+                    int CreditsOf(string code) => _normalizedCatalog.TryGetValue(code, out var c) ? c.Credits : 0;
+
+                    bool GroupMet(SyntaxGroup g) =>
+                        g.CreditsNeeded > 0 ? g.Codes.Where(CodeMet).Sum(CreditsOf) >= g.CreditsNeeded
+                        : g.AnyOf ? g.Codes.Any(CodeMet)
+                                            : g.Codes.All(CodeMet);
+
+                    if (groups.Count(GroupMet) < needed)
                     {
-                        // Corequisite: Can be taken concurrently in the SAME semester OR completed prior
-                        bool satisfied = completedCourses.Contains(reqCode) || concurrentCourses.Contains(reqCode);
-                        if (!satisfied)
-                        {
-                            errors.Add($"Corequisite missing for {courseCode} in {semester}: requires {detail.RequiredCourseCode}");
-                        }
-                    }
-                    else
-                    {
-                        // Standard Prerequisite: Must be completed in a PRIOR semester
-                        if (!completedCourses.Contains(reqCode))
-                        {
-                            errors.Add($"Prerequisite unsatisfied for {courseCode} in {semester}: requires {detail.RequiredCourseCode} in an earlier semester");
-                        }
+                        string options = string.Join(" OR ", groups.Select(g =>
+                            "(" + string.Join(g.AnyOf ? " | " : " + ", g.Codes) + ")"));
+                        errors.Add($"Prerequisite unsatisfied for {courseCode} in {semester}: requires {options}" +
+                                   (allowSameTerm ? " (same term allowed)" : " in an earlier term"));
                     }
                 }
-            }
-
             return errors;
         }
+
 
         private bool IsRequirementSatisfied(string requiredCode, HashSet<string> takenCourses, List<HashSet<string>> equivalents)
         {
