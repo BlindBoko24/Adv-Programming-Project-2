@@ -1,0 +1,59 @@
+CourseId,CourseCode,CourseName,Credits,TermsOffered,Required,RequisiteIds,Prereqs,Coreqs
+4484,CHM-1121,General Chemistry I Lab,1,Fall Semester,TRUE,3218;3219,,CHM-1123
+4485,CHM-1123,General Chemistry I,3,Fall Semester,TRUE,3220;3221,,CHM-1121
+4541,EE-2211,Digital Electronics Lab,1,Spring Semester,TRUE,3307,,EE-2212
+4542,EE-2212,Digital Electronics,2,Spring Semester,TRUE,3308,,EE-2211
+4543,EE-2221,Electrical Circuits II Lab,1,Fall Semester,TRUE,3309;3310,EN-1322,EE-2222
+4544,EE-2222,Electrical Circuits II,2,Fall Semester,TRUE,3311;3312,EN-1322,EE-2221
+4545,EE-2311,Electronics Lab,1,Spring Semester,TRUE,3313;3314,EE-2221+EE-2222,EE-2312
+4546,EE-2312,Electronics,2,Spring Semester,TRUE,3315;3316,EE-2221+EE-2222,EE-2311
+2220,EE-3123,Embedded Systems,3,Fall Semester,TRUE,1449,CS-1233|EN-1173,
+4371,EE-3243,Electromagnetics,3,Fall Semester,TRUE,3049;3767,MTH-2123&PHY-2311+PHY-2313,
+4548,EE-4301,Digital Signal Processing Lab,1,Fall Semester,TRUE,3317;3318,EN-3422,EE-4302
+4549,EE-4302,Digital Signal Processing,2,Fall Semester,TRUE,3319;3320,EN-3422,EE-4301
+4550,EE-4321,Digital Systems Lab,1,Fall Semester,TRUE,3321;3322,EE-2212,EE-4322
+4551,EE-4322,Digital Systems,2,Fall Semester,TRUE,3323;3324,EE-2212,EE-4321
+4554,EE-4561,Digital Communications Theory Lab,1,Spring Semester,TRUE,3168;3169,EE-4301+EE-4302,EE-4562
+4555,EE-4562,Digital Communications Theory,2,Spring Semester,TRUE,3170;3171,EE-4301+EE-4302,EE-4561
+2278,EN-1112,Introduction to Engineering,2,Fall Semester,TRUE,,,
+4819,EN-1173,Introduction to Programming for Engineers,3,,TRUE,,,
+4556,EN-1221,Fundamentals of Engineering Mechanics Lab,1,Spring Semester,TRUE,3325;3326,MTH-1163,EN-1222
+4557,EN-1222,Fundamentals of Engineering Mechanics,2,Spring Semester,TRUE,3327;3328,MTH-1163,EN-1221
+4558,EN-1321,Electrical Circuits I Lab,1,Spring Semester,TRUE,3331;3332,MTH-1163,EN-1322
+4559,EN-1322,Electrical Circuits I,2,Spring Semester,TRUE,3333;3334,MTH-1163,EN-1321
+2290,EN-3222,Collaborative Design Lab,2,Spring Semester,TRUE,1523,EE-2221+EE-2222+ME-2561+ME-2562|EE-2211+EE-2212+CS-3363|CS-2243+CS-3363|EE-2221+EE-2222+ME-3413,
+4562,EN-3411,Linear Signals and Systems Lab,1,Fall Semester,TRUE,3335;3336;3768,CS-1113|CS-1233|EN-1173&MTH-2113|MTH-2114,EN-3412
+4563,EN-3412,Linear Signals and Systems,2,Fall Semester,TRUE,3337;3338;3769,CS-1113|CS-1233|EN-1173&MTH-2113|MTH-2114,EN-3411
+4564,EN-3421,Control Systems Lab,1,Spring Semester,TRUE,3340;3341;3770,EE-2221+EE-2222&EN-3411+EN-3412,EN-3422
+4565,EN-3422,Control Systems,2,Spring Semester,TRUE,3342;3343;3772,EE-2221+EE-2222&EN-3411+EN-3412,EN-3421
+2296,EN-3513,Intercultural Problem Solving,3,Spring Semester,TRUE,2864,EGL-1023|EGL-1093,
+2297,EN-4113,Capstone I,3,Fall Semester,TRUE,1529,CE-3163|EN-3222,
+2298,EN-4123,Capstone II,3,Spring Semester,TRUE,1530,EN-4113,
+4375,EN-4343,Engineering Economics,3,Spring Semester,TRUE,3056,MTH-1123|MTH-1134|MTH-1163,
+4576,ME-2561,Engineering Materials Science Lab,1,Fall Semester,TRUE,3230;3231;3795,CHM-1121+CHM-1123&EN-1221+EN-1222,ME-2562
+4577,ME-2562,Engineering Materials Science,2,Fall Semester,TRUE,3233;3234;3796,CHM-1121+CHM-1123&EN-1221+EN-1222,ME-2561
+4585,MTH-1163,Calculus I,3,Fall and Spring,TRUE,3235,,
+4586,MTH-1173,Calculus II,3,Spring Semester,TRUE,3389;3390;3641,MTH-1163,
+4587,MTH-2113,Calculus III,3,Fall Semester,TRUE,3236;3799,MTH-1163&MTH-1173,
+2680,MTH-2123,Vector Calculus,3,Spring Semester,TRUE,1692,MTH-1163+MTH-1173+MTH-2113|MTH-1134+MTH-1144,
+4588,MTH-3133,Linear Algebra and Differential Equations,3,Spring Semester,TRUE,3256,MTH-1144|MTH-1163+MTH-1173+MTH-2113,
+2688,MTH-3183,Probability and Statistics,3,Fall Semester,TRUE,1700;2071,MTH-1144|MTH-1173+MTH-2113,
+4601,PHY-2211,General Physics I Lab,1,Fall Semester,TRUE,3408;3409,MTH-1134|MTH-1163,PHY-2213
+4602,PHY-2213,General Physics I,3,Fall Semester,TRUE,3410;3411,MTH-1134|MTH-1163,PHY-2211
+4604,PHY-2311,General Physics II Lab,1,Spring Semester,TRUE,3412;3413;3643,PHY-2211+PHY-2213,PHY-2313&MTH-1173
+4605,PHY-2313,General Physics II,3,Spring Semester,TRUE,3414;3415;3644,PHY-2211+PHY-2213,PHY-2311&MTH-1173
+4206,CS-3443,Machine Learning,3,Spring Semester,FALSE,2829;3739,CS-1233&MTH-1153|MTH-2113|MTH-2114,
+4369,CS-3643,Artificial Intelligence,3,Fall Semester,FALSE,3044,CS-2243|CS-3243,
+4229,EE-3173,Renewable Energy/Electric Power Engineering,3,Spring Semester,FALSE,2856,EE-2221+EE-2222,
+3897,EE-3343,Power Systems,3,Upon Sufficient Request,FALSE,2598,EE-2221+EE-2222,
+2227,EE-3501,Selected Topics,1,Upon Sufficient Request,FALSE,2807,,
+2228,EE-3502,Selected Topics,2,Upon Sufficient Request,FALSE,2808,,
+2229,EE-3503,Selected Topics,3,Upon Sufficient Request,FALSE,2809,,
+4820,EN-3473,Advanced Programming for Engineers,3,Upon Sufficient Request,FALSE,3630,EN-1173,
+2293,EN-3501,Selected Topics,1,Upon Sufficient Request,FALSE,,,
+2294,EN-3502,Selected Topics,2,Upon Sufficient Request,FALSE,,,
+2295,EN-3503,Selected Topics,3,,FALSE,3004,,
+4195,EN-3613,Biomedical Engineering Applications I,3,Fall Semester,FALSE,2826;3773,EN-1221+EN-1222&EN-1321+EN-1322,
+4197,EN-3623,Biomedical Engineering Applications II,3,Fall Semester,FALSE,2828;3774,EN-1221+EN-1222&EN-1321+EN-1322,
+4207,EN-3713,Robotics,3,Spring Semester,FALSE,2830;3344;3684,MTH-2123,EN-3421+EN-3422&MTH-3133
+4218,ME-3153,Turbine Power Generation,3,Spring Semester,FALSE,2845,ME-2221+ME-2222,
