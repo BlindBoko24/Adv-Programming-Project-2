@@ -1,148 +1,396 @@
-using CoursePlanner.Data;
-using CoursePlanner.Validation;
+using System.Globalization;
+using System.Text;
 
 namespace CoursePlanner.ListGenerator;
 
+public sealed record CatalogCourse(
+    string Code,
+    string Name,
+    decimal Credits,
+    string Terms,
+    bool Required,
+    List<List<List<string>>> Prereqs,
+    List<List<List<string>>> Coreqs);
+
+public sealed record ListResult(
+    bool Success,
+    IReadOnlyList<string> Courses,
+    string Reason,
+    IReadOnlyList<string> Warnings);
+
+public sealed class MajorCatalog
+{
+    public string Name { get; init; } = "";
+    public Dictionary<string, CatalogCourse> Courses { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public decimal ElectiveCredits { get; set; }
+    public decimal MinimumTotalCredits { get; set; }
+}
+
+public static class CourseCodes
+{
+    public static string Normalize(string cod)
+    {
+        return string.IsNullOrWhiteSpace(cod) ? "" : cod.Trim().ToUpperInvariant().Replace(' ', '-');
+    }
+}
+
+public static class CourseCsvLoader
+{
+    private static readonly string[] Needed =
+    {
+        "CourseCode", "CourseName", "Credits", "TermsOffered", "Required", "Prereqs", "Coreqs"
+    };
+
+    public static MajorCatalog Load(string pth)
+    {
+        if (!File.Exists(pth)) throw new FileNotFoundException($"File not found: {pth}");
+
+        var rws = Parse(File.ReadAllText(pth));
+        if (rws.Count < 2) throw new InvalidDataException("The file has no course rows.");
+
+        var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int idx = 0; idx < rws[0].Count; idx++)
+        {
+            col[rws[0][idx].Trim().TrimStart('﻿')] = idx;
+        }
+
+        foreach (string nam in Needed)
+        {
+            if (!col.ContainsKey(nam)) throw new InvalidDataException($"Missing column: {nam}");
+        }
+
+        string Get(List<string> row, string nam) => col[nam] < row.Count ? row[col[nam]].Trim() : "";
+
+        var cat = new MajorCatalog { Name = Path.GetFileNameWithoutExtension(pth) };
+        for (int ind = 1; ind < rws.Count; ind++)
+        {
+            var row = rws[ind];
+            string cod = CourseCodes.Normalize(Get(row, "CourseCode"));
+            if (cod.Length == 0) continue;
+
+            decimal.TryParse(Get(row, "Credits"), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal cre);
+            bool req = string.Equals(Get(row, "Required"), "TRUE", StringComparison.OrdinalIgnoreCase);
+
+            cat.Courses[cod] = new CatalogCourse(
+                cod,
+                Get(row, "CourseName"),
+                cre,
+                Get(row, "TermsOffered"),
+                req,
+                ParseClauses(Get(row, "Prereqs")),
+                ParseClauses(Get(row, "Coreqs")));
+        }
+
+        return cat;
+    }
+
+    private static List<List<List<string>>> ParseClauses(string txt)
+    {
+        var res = new List<List<List<string>>>();
+        if (string.IsNullOrWhiteSpace(txt)) return res;
+
+        var opt = StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries;
+        foreach (string cla in txt.Split('&', opt))
+        {
+            var ops = cla.Split('|', opt)
+                .Select(seg => seg.Split('+', opt).Select(CourseCodes.Normalize).ToList())
+                .ToList();
+            if (ops.Count > 0) res.Add(ops);
+        }
+
+        return res;
+    }
+
+    private static List<List<string>> Parse(string txt)
+    {
+        var rws = new List<List<string>>();
+        var row = new List<string>();
+        var fld = new StringBuilder();
+        bool quo = false;
+
+        for (int idx = 0; idx < txt.Length; idx++)
+        {
+            char chr = txt[idx];
+            if (quo)
+            {
+                if (chr == '"')
+                {
+                    if (idx + 1 < txt.Length && txt[idx + 1] == '"')
+                    {
+                        fld.Append('"');
+                        idx++;
+                    }
+                    else
+                    {
+                        quo = false;
+                    }
+                }
+                else
+                {
+                    fld.Append(chr);
+                }
+            }
+            else if (chr == '"')
+            {
+                quo = true;
+            }
+            else if (chr == ',')
+            {
+                row.Add(fld.ToString());
+                fld.Clear();
+            }
+            else if (chr == '\n' || chr == '\r')
+            {
+                if (chr == '\r' && idx + 1 < txt.Length && txt[idx + 1] == '\n') idx++;
+                row.Add(fld.ToString());
+                fld.Clear();
+                if (row.Any(val => val.Length > 0)) rws.Add(row);
+                row = new List<string>();
+            }
+            else
+            {
+                fld.Append(chr);
+            }
+        }
+
+        if (fld.Length > 0 || row.Count > 0)
+        {
+            row.Add(fld.ToString());
+            if (row.Any(val => val.Length > 0)) rws.Add(row);
+        }
+
+        return rws;
+    }
+}
+
 public sealed class CourseListGenerator
 {
-    private readonly Dictionary<string, Course> _coursesByCode;
-    private readonly Validator _validator;
+    private readonly MajorCatalog _cat;
+    private readonly Func<IReadOnlyList<string>, (bool Ok, string Why)>? _val;
 
-    public CourseListGenerator(Dictionary<string, Course> catalog, Validator validator)
+    public CourseListGenerator(MajorCatalog cat, Func<IReadOnlyList<string>, (bool Ok, string Why)>? val = null)
     {
-        _coursesByCode = catalog.Values
-            .GroupBy(course => CourseCodeNormalizer.Normalize(course.CourseCode), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        _validator = validator;
+        _cat = cat;
+        _val = val;
     }
 
-    public IReadOnlyList<string> Generate(
-        MajorRequirements major,
-        IEnumerable<string> alreadyTaken,
-        IEnumerable<string> excludedCourses)
+    public ListResult Generate(IEnumerable<string> taken, IEnumerable<string> excluded)
     {
-        var excluded = excludedCourses
-            .Select(CourseCodeNormalizer.Normalize)
+        var tak = taken.Select(CourseCodes.Normalize)
+            .Where(itm => itm.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var taken = alreadyTaken
-            .Select(CourseCodeNormalizer.Normalize)
-            .Where(code => !string.IsNullOrEmpty(code))
-            .ToList();
-
-        var required = major.RequiredCourses
-            .Select(CourseCodeNormalizer.Normalize)
+        var exc = excluded.Select(CourseCodes.Normalize)
+            .Where(itm => itm.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var equivalentGroups = major.EquivalentGroups
-            .Select(group => group.Select(CourseCodeNormalizer.Normalize)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase))
-            .ToList();
+        var sel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var wrn = new List<string>();
 
-        foreach (string code in required.Where(code => !equivalentGroups.Any(group => group.Contains(code))).Concat(taken))
+        foreach (string cod in tak.Where(itm => _cat.Courses.ContainsKey(itm)))
         {
-            AddRequiredCourse(code, excluded, selected);
+            if (exc.Contains(cod)) return Fail($"Completed course {cod} was excluded and cannot be used.");
+            sel.Add(cod);
         }
 
-        foreach (var group in equivalentGroups)
+        foreach (var crs in _cat.Courses.Values.Where(itm => itm.Required))
         {
-            if (group.Overlaps(selected)) continue;
+            if (exc.Contains(crs.Code)) return Fail($"Required course {crs.Code} was excluded and cannot be used.");
+            sel.Add(crs.Code);
+        }
 
-            string? substitute = group
-                .Where(code => !excluded.Contains(code) && _coursesByCode.ContainsKey(code))
-                .Where(code => CanMeetPrerequisites(code, selected))
-                .OrderByDescending(GetCredits)
-                .ThenBy(code => code, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
-            if (substitute == null)
+        foreach (string cod in sel.Where(itm => !tak.Contains(itm)).ToList())
+        {
+            Close(cod, sel, tak, exc, wrn, true);
+        }
+
+        decimal tot = sel.Sum(Credits);
+        decimal ele = sel.Where(itm => !_cat.Courses[itm].Required).Sum(Credits);
+
+        while (ele < _cat.ElectiveCredits || tot < _cat.MinimumTotalCredits)
+        {
+            decimal rem = Math.Max(_cat.ElectiveCredits - ele, _cat.MinimumTotalCredits - tot);
+            var can = new List<(string Cod, HashSet<string> Set, decimal Gai, int Cnt)>();
+
+            foreach (var crs in _cat.Courses.Values.Where(itm => !itm.Required && !sel.Contains(itm.Code) && !exc.Contains(itm.Code)))
             {
-                throw new InvalidOperationException($"No available course remains for equivalent requirement: {string.Join(", ", group)}.");
+                var tri = new HashSet<string>(sel, StringComparer.OrdinalIgnoreCase) { crs.Code };
+                if (!Close(crs.Code, tri, tak, exc, null, false)) continue;
+
+                decimal gai = tri.Where(itm => !sel.Contains(itm)).Sum(Credits);
+                if (gai <= 0) continue;
+                can.Add((crs.Code, tri, gai, tri.Count - sel.Count));
             }
 
-            selected.Add(substitute);
-        }
-
-        int totalCredits = selected.Sum(GetCredits);
-        var approvedElectives = major.ApprovedElectives
-            .Select(CourseCodeNormalizer.Normalize)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int electiveCredits = selected
-            .Where(code => approvedElectives.Contains(code) && !required.Contains(code))
-            .Sum(GetCredits);
-
-        foreach (string elective in major.ApprovedElectives
-                     .Select(CourseCodeNormalizer.Normalize)
-                     .Where(code => !string.IsNullOrEmpty(code) && !excluded.Contains(code) && !selected.Contains(code))
-                     .Where(_coursesByCode.ContainsKey)
-                     .Where(code => CanMeetPrerequisites(code, selected))
-                     .OrderByDescending(GetCredits)
-                     .ThenBy(code => code, StringComparer.OrdinalIgnoreCase))
-        {
-            if (totalCredits >= major.MinimumTotalCredits && electiveCredits >= major.RequiredElectiveCredits)
+            if (can.Count == 0)
             {
-                break;
+                return Fail($"Not enough approved electives remain (elective credits {ele}/{_cat.ElectiveCredits}; total credits {tot}/{_cat.MinimumTotalCredits}).");
             }
 
-            selected.Add(elective);
-            int credits = GetCredits(elective);
-            totalCredits += credits;
-            electiveCredits += credits;
+            var cov = can.Where(row => row.Gai >= rem)
+                .OrderBy(row => row.Gai)
+                .ThenBy(row => row.Cnt)
+                .ThenBy(row => Irregular(row.Cod))
+                .ThenBy(row => row.Cod, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var pic = cov.Count > 0
+                ? cov[0]
+                : can.OrderByDescending(row => row.Gai)
+                    .ThenBy(row => row.Cnt)
+                    .ThenBy(row => Irregular(row.Cod))
+                    .ThenBy(row => row.Cod, StringComparer.OrdinalIgnoreCase)
+                    .First();
+
+            sel.UnionWith(pic.Set);
+            ele += pic.Gai;
+            tot += pic.Gai;
         }
 
-        if (electiveCredits < major.RequiredElectiveCredits || totalCredits < major.MinimumTotalCredits)
+        var lis = sel.OrderBy(itm => itm, StringComparer.OrdinalIgnoreCase).ToList();
+
+        if (_val != null)
         {
-            throw new InvalidOperationException(
-                $"Approved electives cannot meet the credit requirements (elective credits {electiveCredits}/{major.RequiredElectiveCredits}; total credits {totalCredits}/{major.MinimumTotalCredits}).");
+            var chk = _val(lis);
+            if (!chk.Ok) return Fail(chk.Why);
         }
 
-        var result = selected.Select(code => _coursesByCode[code].CourseCode).ToList();
-        var validation = _validator.ValidateList(result, major);
-        if (!validation.IsValid)
-        {
-            throw new InvalidOperationException(validation.Reason);
-        }
-
-        return result;
+        return new ListResult(true, lis, "", wrn.Distinct().ToList());
     }
 
-    private bool CanMeetPrerequisites(string courseCode, HashSet<string> selected)
+    private bool Close(
+        string cod,
+        HashSet<string> sel,
+        HashSet<string> tak,
+        HashSet<string> exc,
+        List<string>? wrn,
+        bool sof)
     {
-        var course = RequireCourse(courseCode);
-        foreach (var requisite in course.Requisites)
+        var crs = _cat.Courses[cod];
+        foreach (var cla in crs.Prereqs.Concat(crs.Coreqs))
         {
-            foreach (var detail in requisite.Details)
+            if (cla.Any(ops => ops.All(itm => sel.Contains(itm) || tak.Contains(itm)))) continue;
+
+            List<string>? bst = null;
+            decimal bco = 0;
+            foreach (var opn in cla)
             {
-                string requiredCode = CourseCodeNormalizer.Normalize(detail.RequiredCourseCode);
-                if (!string.IsNullOrEmpty(requiredCode) && !selected.Contains(requiredCode)) return false;
+                decimal cst = 0;
+                bool fea = true;
+                foreach (string itm in opn)
+                {
+                    if (sel.Contains(itm) || tak.Contains(itm)) continue;
+                    if (!_cat.Courses.ContainsKey(itm) || exc.Contains(itm))
+                    {
+                        fea = false;
+                        break;
+                    }
+
+                    cst += _cat.Courses[itm].Credits;
+                }
+
+                if (fea && (bst == null || cst < bco))
+                {
+                    bst = opn;
+                    bco = cst;
+                }
             }
 
-            foreach (var alternative in requisite.Alternatives)
+            if (bst == null)
             {
-                if (!alternative.CourseGroups.Any(group => group
-                    .Select(CourseCodeNormalizer.Normalize)
-                    .All(selected.Contains))) return false;
+                if (!sof) return false;
+                string txt = string.Join(" or ", cla.Select(lst => string.Join(" and ", lst)));
+                wrn?.Add($"{cod} needs {txt} (not in this major's list; assumed completed elsewhere).");
+                continue;
+            }
+
+            foreach (string itm in bst)
+            {
+                if (sel.Contains(itm) || tak.Contains(itm)) continue;
+                sel.Add(itm);
+                if (!Close(itm, sel, tak, exc, wrn, sof)) return false;
             }
         }
 
         return true;
     }
 
-    private void AddRequiredCourse(string code, HashSet<string> excluded, HashSet<string> selected)
+    private decimal Credits(string cod) => _cat.Courses[cod].Credits;
+
+    private int Irregular(string cod)
     {
-        string normalized = CourseCodeNormalizer.Normalize(code);
-        if (excluded.Contains(normalized))
+        string trm = _cat.Courses[cod].Terms;
+        bool irr = trm.Length == 0
+            || trm.StartsWith("Upon", StringComparison.OrdinalIgnoreCase)
+            || trm.StartsWith("None", StringComparison.OrdinalIgnoreCase);
+        return irr ? 1 : 0;
+    }
+
+    private static ListResult Fail(string why)
+    {
+        return new ListResult(false, Array.Empty<string>(), why, Array.Empty<string>());
+    }
+}
+
+public static class ListGeneratorConsole
+{
+    public static void Run()
+    {
+        Console.Write("Path to the major CSV file: ");
+        string pth = (Console.ReadLine() ?? "").Trim().Trim('"');
+
+        MajorCatalog cat;
+        try
         {
-            throw new InvalidOperationException($"Required or completed course {normalized} was excluded and cannot be used.");
+            cat = CourseCsvLoader.Load(pth);
+        }
+        catch (Exception err)
+        {
+            Console.WriteLine($"Could not read the file: {err.Message}");
+            return;
         }
 
-        RequireCourse(normalized);
-        selected.Add(normalized);
+        cat.ElectiveCredits = ReadNumber("Elective credits needed: ");
+        cat.MinimumTotalCredits = ReadNumber("Minimum total credits (0 to skip): ");
+        var tak = ReadCodes("Courses already taken (comma separated, blank for none): ");
+        var exc = ReadCodes("Courses to exclude (comma separated, blank for none): ");
+
+        var res = new CourseListGenerator(cat).Generate(tak, exc);
+        if (!res.Success)
+        {
+            Console.WriteLine($"Could not generate a list: {res.Reason}");
+            return;
+        }
+
+        Console.WriteLine($"Course list for {cat.Name}:");
+        foreach (string cod in res.Courses)
+        {
+            var crs = cat.Courses[cod];
+            Console.WriteLine($"{crs.Code}  {crs.Name}  ({crs.Credits} cr){(crs.Required ? "" : "  [elective]")}");
+        }
+
+        Console.WriteLine($"Total credits: {res.Courses.Sum(cod => cat.Courses[cod].Credits)}");
+        foreach (string wrn in res.Warnings) Console.WriteLine($"Note: {wrn}");
     }
 
-    private Course RequireCourse(string normalizedCode)
+    private static decimal ReadNumber(string msg)
     {
-        if (_coursesByCode.TryGetValue(normalizedCode, out var course)) return course;
-        throw new InvalidOperationException($"Course {normalizedCode} is not present in the course catalog.");
+        while (true)
+        {
+            Console.Write(msg);
+            if (decimal.TryParse(Console.ReadLine(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal num) && num >= 0)
+            {
+                return num;
+            }
+
+            Console.WriteLine("Enter a number of 0 or more.");
+        }
     }
 
-    private int GetCredits(string normalizedCode) => RequireCourse(normalizedCode).Credits;
+    private static List<string> ReadCodes(string msg)
+    {
+        Console.Write(msg);
+        return (Console.ReadLine() ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(CourseCodes.Normalize)
+            .ToList();
+    }
 }
