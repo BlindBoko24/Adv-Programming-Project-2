@@ -1,0 +1,112 @@
+﻿Course Number,Course Name,Prerequisites,Requisite
+CHM 1121,General Chemistry I Lab,"Minimum ACT math score of 24, or minimum SAT math score of
+580, or CLT math score of at least 21, or minimum JBU
+placement test score of 27, or MTH 1113
+CHM 1123",TRUE
+CHM 1123,General Chemistry I,"Minimum ACT math score of 24, or minimum SAT math score of
+580, or CLT math score of at least 21, or minimum JBU
+placement test score of 27, or MTH 1113
+CHM 1121",TRUE
+EE 2211,Digital Electronics Lab,EE 2212,TRUE
+EE 2212,Digital Electronics,EE 2211,TRUE
+EE 2221,Electrical Circuits II Lab,"EN 1322
+EE 2222",TRUE
+EE 2222,Electrical Circuits II,"EN 1322
+EE 2221",TRUE
+EE 2311,Electronics Lab,"EE 2221 and EE 2222
+EE 2312",TRUE
+EE 2312,Electronics,"EE 2221 and EE 2222
+EE 2311",TRUE
+EE 3123,Embedded Systems,CS 1233 or EN 1173,TRUE
+EE 3243,Electromagnetics,"MTH 2123
+PHY 2311 and PHY 2313",TRUE
+EE 4301,Digital Signal Processing Lab,"EN 3422
+EE 4302",TRUE
+EE 4302,Digital Signal Processing,"EN 3422
+EE 4301",TRUE
+EE 4321,Digital Systems Lab,"EE 2212
+EE 4322",TRUE
+EE 4322,Digital Systems,"EE 2212
+EE 4321",TRUE
+EE 4561,Digital Communications Theory Lab,"EE 4301 and EE 4302
+EE 4562",TRUE
+EE 4562,Digital Communications Theory,"EE 4301 and EE 4302
+EE 4561",TRUE
+EN 1112,Introduction to Engineering,,TRUE
+EN 1173,Introduction to Programming for Engineers,,TRUE
+EN 1221,Fundamentals of Engineering Mechanics Lab,"MTH 1163
+EN 1222",TRUE
+EN 1222,Fundamentals of Engineering Mechanics,"MTH 1163
+EN 1221",TRUE
+EN 1321,Electrical Circuits I Lab,"MTH 1163
+EN 1322",TRUE
+EN 1322,Electrical Circuits I,"MTH 1163
+EN 1321",TRUE
+EN 3222,Collaborative Design Lab,"EE 2221 and EE 2222 plus ME 2561 and ME 2562 (or ME 3413);
+EE 2211 and EE 2212 plus CS 3363; or CS 2243 and CS 3363",TRUE
+EN 3411,Linear Signals and Systems Lab,"CS 1113, CS 1233, or EN 1173
+EN 3412
+MTH 2113 or MTH 2114",TRUE
+EN 3412,Linear Signals and Systems,"CS 1113, CS 1233, or EN 1173
+EN 3411
+MTH 2113 or MTH 2114",TRUE
+EN 3421,Control Systems Lab,"EE 2221 and EE 2222
+EN 3422
+EN 3411 and EN 3412",TRUE
+EN 3422,Control Systems,"EE 2221 and EE 2222
+EN 3421
+EN 3411 and EN 3412",TRUE
+EN 3513,Intercultural Problem Solving,EGL 1023,TRUE
+EN 4113,Capstone I,CE 3163 or EN 3222 ,TRUE
+EN 4123,Capstone II,EN 4113,TRUE
+EN 4343,Engineering Economics,"MTH 1123, MTH 1134, or MTH 1163",TRUE
+ME 2561,Engineering Materials Science Lab,"CHM 1121 and CHM 1123
+ME 2562
+EN 1221 and EN 1222",TRUE
+ME 2562,Engineering Materials Science,"CHM 1121 and CHM 1123
+ME 2561
+EN 1221 and EN 1222",TRUE
+MTH 1163,Calculus I,"Minimum ACT math score of 24, or minimum SAT math score of
+580, or CLT math score of at least 21, pr minimum JBU
+placement test score of 27, or MTH 1113",TRUE
+MTH 1173,Calculus II,"Minimum ACT math score of 24, or minimum SAT math score of
+580. or CLT math score of at least 21, or minimum JBU
+placement test score of 27, or MTH 1113
+MTH 1163
+MTH 1122 recommended but not required",TRUE
+MTH 2113,Calculus III,"MTH 1163
+MTH 1173",TRUE
+MTH 2123,Vector Calculus,"MTH 1134 and MTH 1144; or MTH 1163, MTH 1173, and MTH 2113",TRUE
+MTH 3133,Linear Algebra and Differential Equations,"MTH 1144; or MTH 1163, MTH 1173 and MTH 2113",TRUE
+MTH 3183,Probability and Statistics,"MTH 1144; or MTH 1173 and MTH 2113
+MTH 2123 is strongly recommended but not required",TRUE
+PHY 2211,General Physics I Lab,"MTH 1134 or MTH 1163
+PHY 2213",TRUE
+PHY 2213,General Physics I,"MTH 1134 or MTH 1163
+PHY 2211",TRUE
+PHY 2311,General Physics II Lab,"PHY 2211 and PHY 2213
+PHY 2313
+MTH 1173",TRUE
+PHY 2313,General Physics II,"PHY 2211 and PHY 2213
+PHY 2311
+MTH 1173",TRUE
+CS 3443,Machine Learning,"CS 1233
+MTH 1153 or MTH 2113",FALSE
+CS 3643,Artificial Intelligence,CS 2243,FALSE
+EE 3173,Renewable Energy/Electric Power Engineering,EE 2221 and EE 2222,FALSE
+EE 3343,Power Systems,EE 2221 and EE 2222,FALSE
+EE 3501,Selected Topics,TBD according to topic,FALSE
+EE 3502,Selected Topics,TBD according to topic,FALSE
+EE 3503,Selected Topics,TBD according to topic,FALSE
+EN 3473,Advanced Programming for Engineers,EN 1173,FALSE
+EN 3501,Selected Topics,,FALSE
+EN 3502,Selected Topics,,FALSE
+EN 3503,Selected Topics,TBD based on selected topic,FALSE
+EN 3613,Biomedical Engineering Applications I,"EN 1221 and EN 1222
+EN 1321 and EN 1322",FALSE
+EN 3623,Biomedical Engineering Applications II,"EN 1221 and EN 1222
+EN 1321 and EN 1322",FALSE
+EN 3713,Robotics,"MTH 2123
+EN 3421 and EN 3422
+MTH 3133",FALSE
+ME 3153,Turbine Power Generation,ME 2221 and ME 2222,FALSE
